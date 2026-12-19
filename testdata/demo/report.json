@@ -196,8 +196,37 @@
     "month_complete": false,
     "crosses_quota_on": "2026-12-25",
     "daily_billed": [
-      51, 99, 51, 123, 171, 99, 251, 99, 51, 218, 75, 219, 51, 299, 51, 99, 51, 123, 149, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0
+      51,
+      99,
+      51,
+      123,
+      171,
+      99,
+      251,
+      99,
+      51,
+      218,
+      75,
+      219,
+      51,
+      299,
+      51,
+      99,
+      51,
+      123,
+      149,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
     ]
   },
   "findings": [
@@ -205,7 +234,9 @@
       "rule": "macos-could-be-linux",
       "repo": "acme/app",
       "workflow": ".github/workflows/release.yml",
-      "jobs": ["build-mac"],
+      "jobs": [
+        "build-mac"
+      ],
       "estimated_saving_minutes": 324,
       "evidence": "3 macOS job runs billed at x10; at Linux x1 they would cost 90% less",
       "fix": "move the job to ubuntu-latest: none of its steps use Xcode, codesigning, Homebrew or other macOS-only tools"
@@ -222,7 +253,9 @@
       "rule": "no-timeout-minutes",
       "repo": "acme/app",
       "workflow": ".github/workflows/ci.yml",
-      "jobs": ["test"],
+      "jobs": [
+        "test"
+      ],
       "estimated_saving_minutes": 107,
       "evidence": "1 job without timeout-minutes; 1 runaway run this month",
       "fix": "set `timeout-minutes:` (about 3x the typical duration); without it a hung job bills up to 360 minutes"
@@ -247,7 +280,9 @@
       "rule": "dependabot-full-matrix",
       "repo": "acme/app",
       "workflow": ".github/workflows/ci.yml",
-      "jobs": ["test"],
+      "jobs": [
+        "test"
+      ],
       "estimated_saving_minutes": 18,
       "evidence": "3 Dependabot runs ran the full matrix",
       "fix": "run one matrix leg on Dependabot PRs, e.g. `if: github.actor != 'dependabot[bot]' || matrix.\u003caxis\u003e == \u003cone value\u003e`"
