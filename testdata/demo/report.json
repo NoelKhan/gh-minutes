@@ -1,0 +1,256 @@
+{
+  "month": "2026-12",
+  "as_of": "2026-12-19T12:00:00Z",
+  "quota_minutes": 3000,
+  "multipliers": "linux=1,macos=10,windows=2",
+  "repos": [
+    {
+      "name": "acme/app",
+      "visibility": "private",
+      "runs": 104,
+      "jobs": 279,
+      "raw_minutes": 1601,
+      "billed_minutes": 2273
+    },
+    {
+      "name": "acme/old-tool",
+      "visibility": "private",
+      "runs": 19,
+      "jobs": 19,
+      "raw_minutes": 57,
+      "billed_minutes": 57
+    },
+    {
+      "name": "acme/site",
+      "visibility": "public",
+      "runs": 3,
+      "jobs": 0,
+      "raw_minutes": 0,
+      "billed_minutes": 0
+    }
+  ],
+  "totals": {
+    "runs": 126,
+    "jobs": 298,
+    "raw_minutes": 1658,
+    "billed_minutes": 2330,
+    "free_raw_minutes": {
+      "dependabot updates": 6,
+      "self-hosted": 296
+    }
+  },
+  "by_workflow": [
+    {
+      "key": "acme/app CI",
+      "billed_minutes": 1513,
+      "raw_minutes": 1223,
+      "jobs": 233
+    },
+    {
+      "key": "acme/app iOS",
+      "billed_minutes": 400,
+      "raw_minutes": 40,
+      "jobs": 2
+    },
+    {
+      "key": "acme/app Release",
+      "billed_minutes": 360,
+      "raw_minutes": 36,
+      "jobs": 3
+    },
+    {
+      "key": "acme/old-tool Nightly",
+      "billed_minutes": 57,
+      "raw_minutes": 57,
+      "jobs": 19
+    },
+    {
+      "key": "acme/app E2E",
+      "billed_minutes": 0,
+      "raw_minutes": 296,
+      "jobs": 37
+    },
+    {
+      "key": "acme/app Dependabot Updates",
+      "billed_minutes": 0,
+      "raw_minutes": 6,
+      "jobs": 3
+    }
+  ],
+  "by_job": [
+    {
+      "key": "acme/app CI / test",
+      "billed_minutes": 815,
+      "raw_minutes": 815,
+      "jobs": 116
+    },
+    {
+      "key": "acme/app CI / windows",
+      "billed_minutes": 580,
+      "raw_minutes": 290,
+      "jobs": 58
+    },
+    {
+      "key": "acme/app iOS / ios",
+      "billed_minutes": 400,
+      "raw_minutes": 40,
+      "jobs": 2
+    },
+    {
+      "key": "acme/app Release / build-mac",
+      "billed_minutes": 360,
+      "raw_minutes": 36,
+      "jobs": 3
+    },
+    {
+      "key": "acme/app CI / lint",
+      "billed_minutes": 118,
+      "raw_minutes": 118,
+      "jobs": 59
+    },
+    {
+      "key": "acme/old-tool Nightly / check",
+      "billed_minutes": 57,
+      "raw_minutes": 57,
+      "jobs": 19
+    },
+    {
+      "key": "acme/app E2E / e2e",
+      "billed_minutes": 0,
+      "raw_minutes": 296,
+      "jobs": 37
+    },
+    {
+      "key": "acme/app Dependabot Updates / Dependabot",
+      "billed_minutes": 0,
+      "raw_minutes": 6,
+      "jobs": 3
+    }
+  ],
+  "by_trigger": [
+    {
+      "key": "push",
+      "billed_minutes": 1769,
+      "raw_minutes": 1196,
+      "jobs": 191
+    },
+    {
+      "key": "pull_request",
+      "billed_minutes": 432,
+      "raw_minutes": 342,
+      "jobs": 72
+    },
+    {
+      "key": "dependabot",
+      "billed_minutes": 72,
+      "raw_minutes": 57,
+      "jobs": 12
+    },
+    {
+      "key": "schedule",
+      "billed_minutes": 57,
+      "raw_minutes": 57,
+      "jobs": 19
+    },
+    {
+      "key": "dependabot-updates",
+      "billed_minutes": 0,
+      "raw_minutes": 6,
+      "jobs": 3
+    }
+  ],
+  "by_runner": [
+    {
+      "key": "linux",
+      "billed_minutes": 990,
+      "raw_minutes": 996,
+      "jobs": 197
+    },
+    {
+      "key": "macos",
+      "billed_minutes": 760,
+      "raw_minutes": 76,
+      "jobs": 5
+    },
+    {
+      "key": "windows",
+      "billed_minutes": 580,
+      "raw_minutes": 290,
+      "jobs": 58
+    },
+    {
+      "key": "macos (self-hosted)",
+      "billed_minutes": 0,
+      "raw_minutes": 296,
+      "jobs": 37
+    }
+  ],
+  "forecast": {
+    "month_to_date": 2330,
+    "linear": 3904.3,
+    "recent_7_day": 3842.5,
+    "headline": 3904.3,
+    "headline_pct_of_quota": 130.1,
+    "days_elapsed": 18.5,
+    "days_in_month": 31,
+    "month_complete": false,
+    "crosses_quota_on": "2026-12-25",
+    "daily_billed": [
+      51, 99, 51, 123, 171, 99, 251, 99, 51, 218, 75, 219, 51, 299, 51, 99, 51, 123, 149, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0
+    ]
+  },
+  "findings": [
+    {
+      "rule": "macos-could-be-linux",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/release.yml",
+      "jobs": ["build-mac"],
+      "estimated_saving_minutes": 324,
+      "evidence": "3 macOS job runs billed at x10; at Linux x1 they would cost 90% less",
+      "fix": "move the job to ubuntu-latest: none of its steps use Xcode, codesigning, Homebrew or other macOS-only tools"
+    },
+    {
+      "rule": "no-paths-filter",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/ci.yml",
+      "estimated_saving_minutes": 144,
+      "evidence": "push and pull_request run on every change; 6 of 59 runs were docs/style-only commits (lower bound)",
+      "fix": "add `paths:` or `paths-ignore:` (for example '**/*.md', 'docs/**') to the push and pull_request triggers"
+    },
+    {
+      "rule": "no-timeout-minutes",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/ci.yml",
+      "jobs": ["test"],
+      "estimated_saving_minutes": 107,
+      "evidence": "1 job without timeout-minutes; 1 runaway run this month",
+      "fix": "set `timeout-minutes:` (about 3x the typical duration); without it a hung job bills up to 360 minutes"
+    },
+    {
+      "rule": "no-cancel-in-progress",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/ci.yml",
+      "estimated_saving_minutes": 94.5,
+      "evidence": "9 of 59 push/PR runs were overtaken by a newer run on the same branch before they finished",
+      "fix": "add `concurrency: {group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true}` so a new push cancels the run it replaces"
+    },
+    {
+      "rule": "cron-on-idle-repo",
+      "repo": "acme/old-tool",
+      "workflow": ".github/workflows/nightly.yml",
+      "estimated_saving_minutes": 57,
+      "evidence": "cron 0 3 * * * ran 19 times; last push 2026-09-01 (109 days ago)",
+      "fix": "drop the schedule or gate it on recent activity: the repo has had no push in 30 days"
+    },
+    {
+      "rule": "dependabot-full-matrix",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/ci.yml",
+      "jobs": ["test"],
+      "estimated_saving_minutes": 18,
+      "evidence": "3 Dependabot runs ran the full matrix",
+      "fix": "run one matrix leg on Dependabot PRs, e.g. `if: github.actor != 'dependabot[bot]' || matrix.\u003caxis\u003e == \u003cone value\u003e`"
+    }
+  ]
+}

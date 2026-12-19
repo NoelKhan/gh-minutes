@@ -1,0 +1,60 @@
+gh-minutes  2026-12 (UTC), as of 2026-12-19 12:00
+repos: acme/app (private), acme/old-tool (private), acme/site (public)
+runs 126, jobs 298, multipliers linux=1,macos=10,windows=2
+
+Billed minutes  2,330 of 3,000 included (78%)
+Forecast        3,904.3 at month end (130% of quota): linear 3,904.3, last-7-day rate 3,842.5
+                at the recent rate the quota runs out on 2026-12-25
+Free minutes    dependabot updates 6, self-hosted 296 (raw, not billed)
+
+By workflow
+  acme/app CI                    1,513   65%   233 jobs
+  acme/app iOS                     400   17%     2 jobs
+  acme/app Release                 360   15%     3 jobs
+  acme/old-tool Nightly             57    2%    19 jobs
+  acme/app E2E                       0    0%    37 jobs
+  acme/app Dependabot Updates        0    0%     3 jobs
+
+By job
+  acme/app CI / test                            815   35%   116 jobs
+  acme/app CI / windows                         580   25%    58 jobs
+  acme/app iOS / ios                            400   17%     2 jobs
+  acme/app Release / build-mac                  360   15%     3 jobs
+  acme/app CI / lint                            118    5%    59 jobs
+  acme/old-tool Nightly / check                  57    2%    19 jobs
+  acme/app E2E / e2e                              0    0%    37 jobs
+  acme/app Dependabot Updates / Dependabot        0    0%     3 jobs
+
+By trigger
+  push                  1,769   76%   191 jobs
+  pull_request            432   19%    72 jobs
+  dependabot               72    3%    12 jobs
+  schedule                 57    2%    19 jobs
+  dependabot-updates        0    0%     3 jobs
+
+By runner
+  linux                    990   42%   197 jobs
+  macos                    760   33%     5 jobs
+  windows                  580   25%    58 jobs
+  macos (self-hosted)        0    0%    37 jobs
+
+Findings (estimated saving this month)
+     324 min  macos-could-be-linux   .github/workflows/release.yml [build-mac]
+              3 macOS job runs billed at x10; at Linux x1 they would cost 90% less
+              fix: move the job to ubuntu-latest: none of its steps use Xcode, codesigning, Homebrew or other macOS-only tools
+     144 min  no-paths-filter        .github/workflows/ci.yml
+              push and pull_request run on every change; 6 of 59 runs were docs/style-only commits (lower bound)
+              fix: add `paths:` or `paths-ignore:` (for example '**/*.md', 'docs/**') to the push and pull_request triggers
+     107 min  no-timeout-minutes     .github/workflows/ci.yml [test]
+              1 job without timeout-minutes; 1 runaway run this month
+              fix: set `timeout-minutes:` (about 3x the typical duration); without it a hung job bills up to 360 minutes
+    94.5 min  no-cancel-in-progress  .github/workflows/ci.yml
+              9 of 59 push/PR runs were overtaken by a newer run on the same branch before they finished
+              fix: add `concurrency: {group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true}` so a new push cancels the run it replaces
+      57 min  cron-on-idle-repo      .github/workflows/nightly.yml
+              cron 0 3 * * * ran 19 times; last push 2026-09-01 (109 days ago)
+              fix: drop the schedule or gate it on recent activity: the repo has had no push in 30 days
+      18 min  dependabot-full-matrix .github/workflows/ci.yml [test]
+              3 Dependabot runs ran the full matrix
+              fix: run one matrix leg on Dependabot PRs, e.g. `if: github.actor != 'dependabot[bot]' || matrix.<axis> == <one value>`
+  total 744.5 min (rules can overlap, so this is an upper bound)
