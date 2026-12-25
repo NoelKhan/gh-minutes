@@ -109,7 +109,7 @@ internal/demo         generates the demo fixture
 - Dependabot-updates jobs and self-hosted runners are treated as free.
 - The `no-paths-filter` saving is a lower bound: it only counts `docs:` and `style:` commits, not every commit a path filter would have skipped.
 - Rule savings can overlap (a cancelled run can't also time out), so the total is an upper bound.
-- `hidden-failure` reads the workflow text, so it can't tell a mistake from a choice. Tried on 394 workflow files from 25 large open-source projects, it flagged 14 steps; about half run a test on purpose just to produce a file. It also misses checks it has no name for, and scripts that hide a failure inside.
+- `hidden-failure` reads the workflow text, so it can't tell a mistake from a choice. Tried on 394 workflow files from 24 large open-source projects, it flagged 14 steps; six of them run a test on purpose just to produce a file. It also misses checks it has no name for, and scripts that hide a failure inside.
 - `always-red` only sees the month's runs, and only in private repos: jobs aren't fetched for public ones.
 - Rule hits with no measured saving this month are counted in the text and listed in full in the JSON.
 
