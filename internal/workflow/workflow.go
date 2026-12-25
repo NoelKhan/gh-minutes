@@ -24,6 +24,7 @@ type Workflow struct {
 	On      map[string]Trigger
 	Cancels bool // top-level concurrency with cancel-in-progress set
 	Jobs    map[string]*Job
+	Text    string // every value in the file, lower-cased, to see what refers to a step or job
 }
 
 // Job is one entry under `jobs:`.
@@ -37,6 +38,15 @@ type Job struct {
 	MatrixSize int    // number of legs; 0 if no matrix, -1 if computed at run time
 	MatrixText string // raw matrix YAML, for rules that grep it
 	StepText   string // all run/uses/with text, lower-cased
+
+	ContinueOnError bool // set to a literal true
+	Steps           []Step
+}
+
+// Step is one entry under a job's `steps:`.
+type Step struct {
+	ID, Name, Uses, Run string
+	ContinueOnError     bool // set to a literal true
 }
 
 // Parse reads one workflow file.
@@ -49,7 +59,7 @@ func Parse(path string, data []byte) (*Workflow, error) {
 		return nil, fmt.Errorf("%s: not a mapping", path)
 	}
 	doc := root.Content[0]
-	w := &Workflow{Path: path, On: map[string]Trigger{}, Jobs: map[string]*Job{}}
+	w := &Workflow{Path: path, On: map[string]Trigger{}, Jobs: map[string]*Job{}, Text: strings.ToLower(flatten(doc))}
 	for k, v := range pairs(doc) {
 		switch k {
 		case "name":
@@ -159,6 +169,7 @@ func parseJob(key string, n *yaml.Node) *Job {
 	j.RunsOn = flatten(get(n, "runs-on"))
 	j.Timeout = get(n, "timeout-minutes") != nil
 	j.Cancels = cancels(get(n, "concurrency"))
+	j.ContinueOnError = flatten(get(n, "continue-on-error")) == "true"
 	if v := get(n, "if"); v != nil {
 		j.If = v.Value
 	}
@@ -172,6 +183,12 @@ func parseJob(key string, n *yaml.Node) *Job {
 	}
 	if steps := get(n, "steps"); steps != nil {
 		j.StepText = strings.ToLower(flatten(steps))
+		for _, s := range steps.Content {
+			j.Steps = append(j.Steps, Step{
+				ID: flatten(get(s, "id")), Name: flatten(get(s, "name")), Uses: flatten(get(s, "uses")), Run: flatten(get(s, "run")),
+				ContinueOnError: flatten(get(s, "continue-on-error")) == "true",
+			})
+		}
 	}
 	if uses := get(n, "uses"); uses != nil { // reusable workflow call
 		j.StepText = strings.ToLower(uses.Value)

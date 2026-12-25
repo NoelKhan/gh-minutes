@@ -68,6 +68,9 @@ func (r *Report) Text(w io.Writer) error {
 	var shown, quiet int
 	var total float64
 	for _, fd := range r.Findings {
+		if uninformative(fd) {
+			continue
+		}
 		total += fd.Saving
 		if fd.Saving <= 0 {
 			quiet++
@@ -91,7 +94,7 @@ func (r *Report) Text(w io.Writer) error {
 	if quiet > 0 {
 		byRule := map[string]int{}
 		for _, fd := range r.Findings {
-			if fd.Saving <= 0 {
+			if fd.Saving <= 0 && !uninformative(fd) {
 				byRule[fd.Rule]++
 			}
 		}
@@ -104,10 +107,35 @@ func (r *Report) Text(w io.Writer) error {
 	if total > 0 {
 		p("  total %s min (rules can overlap, so this is an upper bound)\n", num(total))
 	}
+	r.checks(p, top)
 	for _, wn := range r.Warnings {
 		p("warning: %s\n", wn)
 	}
 	return nil
+}
+
+// uninformative findings are about what a check tells you, not about saving minutes.
+func uninformative(f Finding) bool { return f.Rule == RuleAlwaysRed || f.Rule == RuleHiddenFailure }
+
+func (r *Report) checks(p func(string, ...any), top int) {
+	n := 0
+	for _, fd := range r.Findings {
+		if !uninformative(fd) {
+			continue
+		}
+		if n++; n == 1 {
+			p("\nChecks that tell you nothing (minutes they cost this month)\n")
+		}
+		if n > top {
+			continue
+		}
+		p("  %6s min  %-22s %s [%s]\n", num(fd.Cost), fd.Rule, fd.Repo+"/"+fd.Workflow, strings.Join(fd.Jobs, ", "))
+		p("              %s\n", fd.Evidence)
+		p("              fix: %s\n", fd.Fix)
+	}
+	if n > top {
+		p("  plus %d more (see --json)\n", n-top)
+	}
 }
 
 func table(w io.Writer, title string, lines []Line, top int, total float64) {

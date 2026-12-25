@@ -22,6 +22,9 @@ const (
 	RuleMacOS      = "macos-could-be-linux"
 	RuleIdleCron   = "cron-on-idle-repo"
 	RuleNoTimeout  = "no-timeout-minutes"
+
+	RuleAlwaysRed     = "always-red"
+	RuleHiddenFailure = "hidden-failure"
 )
 
 // Rules lists every rule with the fix it suggests.
@@ -32,6 +35,9 @@ var Rules = map[string]string{
 	RuleMacOS:      "move the job to ubuntu-latest: none of its steps use Xcode, codesigning, Homebrew or other macOS-only tools",
 	RuleIdleCron:   "drop the schedule or gate it on recent activity: the repo has had no push in 30 days",
 	RuleNoTimeout:  "set `timeout-minutes:` (about 3x the typical duration); without it a hung job bills up to 360 minutes",
+
+	RuleAlwaysRed:     "fix the check or remove it: while it is always red, a new problem looks the same as the old one",
+	RuleHiddenFailure: "drop `|| true` or `continue-on-error`; if some failures are fine, save the result and fail on the ones that aren't",
 }
 
 // Finding is one rule hit with its estimated saving for the month.
@@ -41,6 +47,7 @@ type Finding struct {
 	Workflow string   `json:"workflow"`
 	Jobs     []string `json:"jobs,omitempty"`
 	Saving   float64  `json:"estimated_saving_minutes"`
+	Cost     float64  `json:"cost_minutes,omitempty"` // minutes spent on a check that tells you nothing
 	Evidence string   `json:"evidence"`
 	Fix      string   `json:"fix"`
 }
@@ -64,9 +71,6 @@ func findings(data []*fetch.RepoData, all []costed, opt Options) []Finding {
 	}
 	var out []Finding
 	for _, d := range data {
-		if !d.Repo.Billed() {
-			continue // nothing to save on free minutes
-		}
 		jobs := byRepo[d]
 		runBilled := map[int64]float64{}
 		for _, c := range jobs {
@@ -96,8 +100,13 @@ func findings(data []*fetch.RepoData, all []costed, opt Options) []Finding {
 					return
 				}
 				f.Repo, f.Workflow, f.Fix = d.Repo.FullName, p, Rules[f.Rule]
-				f.Saving = round1(f.Saving)
+				f.Saving, f.Cost = round1(f.Saving), round1(f.Cost)
 				out = append(out, *f)
+			}
+			add(ruleAlwaysRed(wjobs, d.Repo.DefaultBranch))
+			add(ruleHiddenFailure(w, wjobs))
+			if !d.Repo.Billed() {
+				continue // nothing to save on free minutes
 			}
 			add(ruleNoCancel(w, runs, runBilled))
 			add(ruleNoPaths(w, runs, runBilled))
@@ -112,6 +121,9 @@ func findings(data []*fetch.RepoData, all []costed, opt Options) []Finding {
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Saving != out[j].Saving {
 			return out[i].Saving > out[j].Saving
+		}
+		if out[i].Cost != out[j].Cost {
+			return out[i].Cost > out[j].Cost
 		}
 		return out[i].Repo+out[i].Workflow+out[i].Rule < out[j].Repo+out[j].Workflow+out[j].Rule
 	})
