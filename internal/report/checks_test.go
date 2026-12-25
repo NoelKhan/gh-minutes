@@ -154,3 +154,107 @@ func TestDemoChecks(t *testing.T) {
 		t.Error("the demo's lint job has no minutes, so the cost check above proves nothing")
 	}
 }
+
+// Found by review: each is a command with `|| true` after it.
+func TestWhatCountsAsACheck(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"python -m pip install pytest":    false,
+		"uv pip install ruff":             false,
+		"rustup component add clippy":     false,
+		"sudo docker rm -f test":          false,
+		"docker compose -p test down":     false,
+		"docker container rm test":        false,
+		"kind delete cluster --name test": false,
+		"helm uninstall test":             false,
+		"dropdb --if-exists test":         false,
+		"make -C test clean":              false,
+		"docker build -t test .":          false,
+		"npx prettier --write .":          false,
+		"npx eslint --fix .":              false,
+		"ruff check --fix .":              false,
+		"phpunit":                         true,
+		"bundle exec rspec":               true,
+		"tox":                             true,
+		"npx cypress run":                 true,
+		"ctest":                           true,
+		"black --check .":                 true,
+		"cargo fmt --check":               true,
+		"pre-commit run --all-files":      true,
+		"./gradlew testDebugUnitTest":     true,
+		"sudo npm test":                   true,
+		"CI=1 npm test":                   true,
+		"make clean test":                 true,
+		"(npm test":                       true,
+	} {
+		if got := hasCheck(cmd + " "); got != want {
+			t.Errorf("%s: %v, want %v", cmd, got, want)
+		}
+	}
+	for step, want := range map[string]bool{
+		"uses: github/codeql-action/upload-sarif@v4": false, "uses: dorny/test-reporter@v2": false, "name: Test summary\n        run: ./x": false,
+		"name: Test DB teardown\n        run: ./x": false, "uses: super-linter/super-linter@v8": true, "uses: anchore/scan-action@v7": true,
+	} {
+		if got := ruleHiddenFailure(parsed(t, "      - "+step+"\n        continue-on-error: True\n"), nil) != nil; got != want {
+			t.Errorf("%s: %v, want %v", step, got, want)
+		}
+	}
+}
+
+func TestHiddenFailureShellForms(t *testing.T) {
+	for run, want := range map[string]bool{
+		"npm test || true;": true, "npm test || true #flaky": true, "npm test ||\n  true": true, "(npm test || true)": true,
+		"npm test || { echo failed; }": true, "npm test || echo 'a; b'": true, "npm test || { echo failed; exit 1; }": false,
+		"npm test; true": false,
+		"npm audit --json > a.json || true\nrm -f a.json":           true,
+		"node run-tests.js --write-timings || true":                 true, // steps run with bash -e, so this still fails
+		"rm -f a.json\nnpm audit --json > a.json || true":           true,
+		"npm audit --json > a.json || true\nnode gate.js a.json":    false,
+		"pytest --junitxml=r.xml || true\npython gate.py r.xml":     false,
+		"npx jest --outputFile=r.json || true\nnode gate.js r.json": false,
+	} {
+		block := "      - run: |\n          " + strings.ReplaceAll(run, "\n", "\n          ") + "\n"
+		if got := ruleHiddenFailure(parsed(t, block), nil) != nil; got != want {
+			t.Errorf("%q: %v, want %v", run, got, want)
+		}
+		if ruleHiddenFailure(parsed(t, strings.Replace(block, "run: |", "run: | # gh-minutes: ignore", 1)), nil) != nil {
+			t.Errorf("%q: the ignore comment beside run: had no effect", run)
+		}
+	}
+	sarif := "      - run: gosec -out r.sarif ./... || true\n      - uses: github/codeql-action/upload-sarif@v4\n        with: {sarif_file: r.sarif}\n"
+	if f := ruleHiddenFailure(parsed(t, sarif), nil); f != nil {
+		t.Errorf("a report handed to an action: %+v", f)
+	}
+	outcome := "      - {id: t, run: pytest, continue-on-error: true}\n      - {if: \"steps['t'].outcome == 'failure'\", run: exit 1}\n"
+	if f := ruleHiddenFailure(parsed(t, outcome), nil); f != nil {
+		t.Errorf("outcome read with brackets: %+v", f)
+	}
+}
+
+func TestAlwaysRedCountsRunsNotAttempts(t *testing.T) {
+	w := parsed(t, "      - run: x\n")
+	again := history("scan", "main", time.Hour, "failure", "failure", "failure", "failure", "failure")
+	for i := range again {
+		again[i].run.ID, again[i].job.RunAttempt = 1, i+1
+	}
+	if f := ruleAlwaysRed(w, again, "main"); f != nil {
+		t.Errorf("five attempts of one run: %+v", f)
+	}
+	more := history("scan", "main", time.Hour, "failure", "failure", "failure", "failure", "failure", "failure")[1:]
+	for i := range more {
+		more[i].run.ID += 10
+	}
+	if f := ruleAlwaysRed(w, append(again, more...), "main"); f == nil || f.Cost != 20 || !strings.Contains(f.Evidence, "last 6 runs") {
+		t.Errorf("one run tried five times and five more: %+v", f)
+	}
+}
+
+func TestAlwaysRedAcceptsAGreenRetry(t *testing.T) {
+	first := history("scan", "main", 24*time.Hour, "failure", "failure", "failure", "failure", "failure", "failure")
+	retry := history("scan", "main", 24*time.Hour, "success", "success", "success", "success", "success", "success")
+	for i := range retry {
+		first[i].job.RunAttempt, retry[i].job.RunAttempt = 1, 2
+	}
+	if f := ruleAlwaysRed(parsed(t, "      - run: x\n"), append(first, retry...), "main"); f != nil {
+		t.Errorf("each run passed on its second attempt: %+v", f)
+	}
+}

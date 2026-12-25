@@ -5,6 +5,8 @@ package workflow
 
 import (
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -41,6 +43,7 @@ type Job struct {
 
 	ContinueOnError bool // set to a literal true
 	Steps           []Step
+	Text            string // every value in the job, lower-cased
 }
 
 // Ignore in a comment beside `|| true` or `continue-on-error: true` says the hidden failure is meant.
@@ -48,8 +51,8 @@ const Ignore = "gh-minutes: ignore"
 
 // Step is one entry under a job's `steps:`.
 type Step struct {
-	ID, Name, Uses, Run string
-	ContinueOnError     bool // set to a literal true
+	ID, Name, Uses, Run, With string
+	ContinueOnError           bool // set to a literal true
 }
 
 // Parse reads one workflow file.
@@ -80,8 +83,17 @@ func Parse(path string, data []byte) (*Workflow, error) {
 	return w, nil
 }
 
+// deref follows an alias (`steps: *shared`).
+func deref(n *yaml.Node) *yaml.Node {
+	if n != nil && n.Kind == yaml.AliasNode {
+		return n.Alias
+	}
+	return n
+}
+
 // pairs iterates a mapping node's key/value pairs.
 func pairs(n *yaml.Node) func(func(string, *yaml.Node) bool) {
+	n = deref(n)
 	return func(yield func(string, *yaml.Node) bool) {
 		if n == nil || n.Kind != yaml.MappingNode {
 			return
@@ -146,9 +158,12 @@ func cancels(n *yaml.Node) bool {
 	return c.Value != "false" // true, or an expression: assume it cancels where it matters
 }
 
-// runText keeps an ignore comment on a one-line `run:`, which YAML would drop.
+// runText applies an ignore comment beside `run:`, which YAML would drop: to its one line, or to the whole block.
 func runText(n *yaml.Node) string {
 	if n != nil && strings.Contains(n.LineComment, Ignore) {
+		if strings.Contains(n.Value, "\n") {
+			return ""
+		}
 		return n.Value + " # " + Ignore
 	}
 	return flatten(n)
@@ -156,12 +171,15 @@ func runText(n *yaml.Node) string {
 
 func continues(n *yaml.Node) bool {
 	c := get(n, "continue-on-error")
-	return c != nil && c.Value == "true" && !strings.Contains(c.LineComment, Ignore)
+	return c != nil && strings.EqualFold(c.Value, "true") && !strings.Contains(c.LineComment, Ignore)
 }
 
 func flatten(n *yaml.Node) string {
 	if n == nil {
 		return ""
+	}
+	if a := deref(n); a.Kind == yaml.ScalarNode {
+		n = a // aliased lists and maps stay unexpanded: they can nest without end
 	}
 	switch n.Kind {
 	case yaml.ScalarNode:
@@ -197,11 +215,13 @@ func parseJob(key string, n *yaml.Node) *Job {
 			}
 		}
 	}
-	if steps := get(n, "steps"); steps != nil {
+	j.Text = strings.ToLower(flatten(n))
+	if steps := deref(get(n, "steps")); steps != nil {
 		j.StepText = strings.ToLower(flatten(steps))
 		for _, s := range steps.Content {
 			j.Steps = append(j.Steps, Step{
-				ID: flatten(get(s, "id")), Name: flatten(get(s, "name")), Uses: flatten(get(s, "uses")), Run: runText(get(s, "run")),
+				ID: flatten(get(s, "id")), Name: flatten(get(s, "name")), Uses: flatten(get(s, "uses")), Run: runText(deref(get(s, "run"))),
+				With:            flatten(get(s, "with")),
 				ContinueOnError: continues(s),
 			})
 		}
@@ -242,25 +262,53 @@ func matrixSize(m *yaml.Node) int {
 	return n
 }
 
-// Match finds the workflow job a run's job (by display name) came from.
+var expression = regexp.MustCompile(`\$\{\{.*?\}\}`)
+
+// Match finds the workflow job a run's job (by display name) came from: an exact name first, then the
+// name with the most literal text around its expressions, matrix legs ("test (1.27)") and reusable
+// workflow calls ("deploy / push") included.
 func (w *Workflow) Match(jobName string) *Job {
-	for _, j := range w.Jobs {
-		if j.Name == jobName || j.Key == jobName {
-			return j
+	j, _ := w.match(jobName)
+	return j
+}
+
+// Gone reports that no job in the file can have produced this name: it was removed or renamed.
+func (w *Workflow) Gone(jobName string) bool {
+	j, unsure := w.match(jobName)
+	return j == nil && !unsure
+}
+
+func (w *Workflow) match(jobName string) (best *Job, unsure bool) {
+	keys := make([]string, 0, len(w.Jobs))
+	for k := range w.Jobs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if j := w.Jobs[k]; j.Name == jobName || j.Key == jobName {
+			return j, false
 		}
 	}
-	for _, j := range w.Jobs {
+	most := -1
+	for _, k := range keys {
+		j := w.Jobs[k]
 		for _, base := range []string{j.Name, j.Key} {
-			if strings.HasPrefix(jobName, base+" (") || strings.HasPrefix(jobName, base+" / ") {
-				return j
+			parts := expression.Split(base, -1)
+			literal := len(strings.TrimSpace(strings.Join(parts, "")))
+			if literal < most || (literal == most && best == j) {
+				continue
+			}
+			for i, p := range parts {
+				parts[i] = regexp.QuoteMeta(p)
+			}
+			if ok, _ := regexp.MatchString(`^(?s:`+strings.Join(parts, ".*")+`)( \(.*\)| / .*)?$`, jobName); ok {
+				unsure = literal == most // two jobs fit equally well
+				best, most = j, literal
 			}
 		}
 	}
-	// names with matrix expressions, e.g. name: "test ${{ matrix.go }}"
-	for _, j := range w.Jobs {
-		if i := strings.Index(j.Name, "${{"); i > 0 && strings.HasPrefix(jobName, strings.TrimSpace(j.Name[:i])) {
-			return j
-		}
+	if unsure {
+		return nil, true
 	}
-	return nil
+	return best, false
 }

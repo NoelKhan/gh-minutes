@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NoelKhan/gh-minutes/internal/model"
 	"github.com/NoelKhan/gh-minutes/internal/workflow"
 )
 
@@ -18,16 +17,23 @@ import (
 
 var (
 	// A check is a whole word of the command (`npm test`, `make test-cov`, `lint:css`), not part of a path or a flag.
-	checkWord = regexp.MustCompile(`^(tests?|pytest|jest|vitest|unittest|lint|eslint|stylelint|flake8|ruff|pylint|mypy|pyright|tsc|typecheck|type-check|bandit|safety|pip-audit|audit|trivy|snyk|semgrep|gosec|govulncheck|codeql|grype|gitleaks|shellcheck|hadolint|clippy|vet|staticcheck|golangci-lint|rubocop|spotbugs|phpstan|prettier|validate|verify)([:_-][a-z0-9:_-]*)?$`)
+	checkWord = regexp.MustCompile(`^(tests?|pytest|jest|vitest|unittest|phpunit|rspec|tox|nox|mocha|cypress|playwright|ctest|pre-commit|lint|super-linter|scan|eslint|stylelint|flake8|ruff|pylint|mypy|pyright|tsc|typecheck|type-check|bandit|safety|pip-audit|audit|trivy|snyk|semgrep|gosec|govulncheck|codeql|grype|gitleaks|shellcheck|hadolint|clippy|vet|staticcheck|golangci-lint|rubocop|spotbugs|phpstan|prettier|validate|verify)([:_-][a-z0-9:_-]*)?$`)
 	// ... or a script named after one: ./run_tests.sh
 	checkFile = regexp.MustCompile(`(^|[_-])(tests?|lint|audit)([_-][a-z0-9_-]*)?\.(sh|py|js|mjs|ts|ps1)$`)
 	// A step called "Run functional tests" is a check whatever its script looks like; "Upload test report" isn't.
 	checkName = regexp.MustCompile(`^((run|check|execute)\b.*\b(tests?|lint|linter|audit|scan)|tests?|lint|audit|type ?check)\b`)
+	// Steps and actions around a check that aren't one.
+	aroundCheck = regexp.MustCompile(`upload|report|summary|setup|init|teardown|timings|results?`)
 	// Commands that often carry a check word as an argument: cleanup, lookups, the shell's own `test`.
-	notACheck = regexp.MustCompile(`^(sudo\s+)?(rm|kill|pkill|killall|mkdir|grep|egrep|rg|git|gh|echo|printf|cat|cp|mv|curl|wget|apt|apt-get|brew|pip|pip3|test|\[|\[\[|ls|find|diff|which|command|source|export|chmod|chown|psql|sleep|tar|unzip|cd)(\s|$)|^(npm|pnpm|yarn)\s+(ci|install|i)\b|^(docker|podman|kubectl)\s+(compose\s+)?(rm|rmi|stop|kill|down|logs|cp|push|pull|tag|network|volume|image|delete|create|apply|wait|get)\b`)
-	swallows  = regexp.MustCompile(`^(.*?)\|\|\s*(true|:|exit\s+0|echo\b[^>|;&]*)\s*$`)
-	comment   = regexp.MustCompile(`\s#\s.*$`)
-	redirect  = regexp.MustCompile(`(?:^|[^0-9&])>>?\s*["']?([^\s"'|;&]+)|\btee\s+(?:-a\s+)?([^\s|;&]+)|(?:\s-o|\s--output(?:-file)?)[\s=]+["']?([^\s"'|;&]+)`)
+	notACheck = regexp.MustCompile(`^(rm|kill|pkill|killall|mkdir|grep|egrep|rg|git|gh|echo|printf|cat|cp|mv|curl|wget|apt|apt-get|brew|pip|pip3|test|\[|\[\[|ls|find|diff|which|command|source|export|chmod|chown|psql|dropdb|createdb|sleep|tar|unzip|cd)(\s|$)|^(npm|pnpm|yarn)\s+(ci|i)\b|^(docker|podman|kubectl)\s+(compose\s+)?(build|rmi|kill|logs|cp|push|pull|tag|create|apply|wait|get)\b`)
+	// Words that make the rest of the command something else, and flags that take a name.
+	otherWork = regexp.MustCompile(`^(install|add|uninstall|delete|remove|rm|down|stop|destroy|prune)$`)
+	fixes     = regexp.MustCompile(`\s--(fix|write)(\s|$)`)
+	namesNext = regexp.MustCompile(`^(-[tpnfC]|--(name|tags?|file|project-name|namespace|context|directory|prefix))$`)
+	prefixes  = regexp.MustCompile(`^(sudo|time|exec|xvfb-run|\w+=\S*|python[0-9.]*\s+-m)\s+`)
+	swallows  = regexp.MustCompile(`^(.*?)\|\|\s*(true|:|exit\s+0|(?:\{\s*)?echo\b[^>|&]*)[\s;)}]*$`)
+	comment   = regexp.MustCompile(`\s#.*$`)
+	redirect  = regexp.MustCompile(`(?i)(?:^|[^0-9&])>>?\s*["']?([^\s"'|;&]+)|\btee\s+(?:-a\s+)?([^\s|;&]+)|\s(?:-o|-out|--out|--output(?:-?file)?|--junit-?xml|--report-path)[\s=]+["']?([^\s"'|;&]+)`)
 	chain     = regexp.MustCompile(`&&|\|`)
 )
 
@@ -70,9 +76,10 @@ func hiddenChecks(w *workflow.Workflow, j *workflow.Job) []string {
 			}
 		}
 	}
-	for _, s := range j.Steps {
+	for i, s := range j.Steps {
 		if s.ContinueOnError {
-			read := s.ID != "" && strings.Contains(w.Text, "steps."+strings.ToLower(s.ID)+".outcome")
+			id := strings.ToLower(s.ID)
+			read := id != "" && (strings.Contains(j.Text, "steps."+id+".outcome") || strings.Contains(j.Text, "steps['"+id+"'].outcome"))
 			if isCheck(s) && !read {
 				out = append(out, label(s)+" (continue-on-error)")
 			}
@@ -80,7 +87,7 @@ func hiddenChecks(w *workflow.Workflow, j *workflow.Job) []string {
 		}
 		for _, line := range statements(s.Run) {
 			m := swallows.FindStringSubmatch(line)
-			if m != nil && hasCheck(m[1]) && !reportRead(j, m[1]) {
+			if m != nil && !strings.Contains(m[2], "exit 1") && hasCheck(m[1]) && !reportRead(j, i, m[1]) {
 				out = append(out, short(line))
 			}
 		}
@@ -91,66 +98,88 @@ func hiddenChecks(w *workflow.Workflow, j *workflow.Job) []string {
 // statements joins continued lines and drops comments, and lines marked `# gh-minutes: ignore`.
 func statements(run string) []string {
 	var out []string
-	for _, l := range strings.Split(strings.ReplaceAll(run, "\\\n", " "), "\n") {
+	open := "" // a line ending in || or && goes on in the next
+	for _, l := range strings.Split(strings.ReplaceAll(strings.ReplaceAll(run, "\r", ""), "\\\n", " "), "\n") {
 		l = strings.Join(strings.Fields(l), " ")
-		if l != "" && !strings.HasPrefix(l, "#") && !strings.Contains(l, workflow.Ignore) {
-			out = append(out, comment.ReplaceAllString(l, ""))
+		if l == "" || strings.HasPrefix(l, "#") || strings.Contains(l, workflow.Ignore) {
+			continue
 		}
+		l = open + comment.ReplaceAllString(l, "")
+		if open = ""; strings.HasSuffix(l, "||") || strings.HasSuffix(l, "&&") {
+			open = l + " "
+			continue
+		}
+		out = append(out, l)
 	}
 	return out
 }
 
 func isCheck(s workflow.Step) bool {
 	if s.Uses != "" {
-		name, _, _ := strings.Cut(s.Uses, "@")
-		return slices.ContainsFunc(strings.Split(strings.ToLower(name), "/"), checkWord.MatchString)
+		name, _, _ := strings.Cut(strings.ToLower(s.Uses), "@")
+		return !aroundCheck.MatchString(name) && slices.ContainsFunc(strings.Split(name, "/"), checkWord.MatchString)
 	}
-	if checkName.MatchString(strings.ToLower(s.Name)) {
+	if name := strings.ToLower(s.Name); checkName.MatchString(name) && !aroundCheck.MatchString(name) {
 		return true
 	}
-	for _, l := range statements(s.Run) {
-		if hasCheck(l) {
+	return slices.ContainsFunc(statements(s.Run), hasCheck)
+}
+
+func hasCheck(line string) bool {
+	if i := strings.LastIndex(strings.TrimRight(line, "; "), ";"); i >= 0 {
+		line = line[i+1:]
+	}
+	return slices.ContainsFunc(chain.Split(line, -1), checks)
+}
+
+// checks reports whether one command runs a test, lint or scan.
+func checks(cmd string) bool {
+	cmd = strings.TrimLeft(cmd, " ({")
+	for prefixes.MatchString(cmd) {
+		cmd = prefixes.ReplaceAllString(cmd, "")
+	}
+	if notACheck.MatchString(strings.ToLower(cmd)) || fixes.MatchString(cmd) {
+		return false
+	}
+	words := strings.Fields(cmd)
+	for i, word := range words {
+		if i > 0 && namesNext.MatchString(words[i-1]) {
+			continue
+		}
+		word = strings.ToLower(strings.Trim(word, "\"'()"))
+		if i == 0 {
+			word = path.Base(word) // ./node_modules/.bin/eslint
+		}
+		if otherWork.MatchString(word) {
+			return false
+		}
+		gradle := strings.HasPrefix(path.Base(words[0]), "gradle") && (strings.HasPrefix(word, "test") || strings.HasPrefix(word, "lint"))
+		if checkWord.MatchString(word) || checkFile.MatchString(word) || word == "--check" || gradle {
 			return true
 		}
 	}
 	return false
 }
 
-func hasCheck(line string) bool {
-	if i := strings.LastIndex(line, ";"); i >= 0 {
-		line = line[i+1:]
-	}
-	for _, cmd := range chain.Split(strings.ToLower(line), -1) {
-		cmd = strings.TrimSpace(cmd)
-		if notACheck.MatchString(cmd) {
-			continue
-		}
-		for i, word := range strings.Fields(cmd) {
-			word = strings.Trim(word, "\"'()")
-			if i == 0 {
-				word = path.Base(word) // ./node_modules/.bin/eslint
-			}
-			if checkWord.MatchString(word) || checkFile.MatchString(word) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// reportRead: the check writes a file that a later command names, so its result is probably judged there.
-func reportRead(j *workflow.Job, cmd string) bool {
+// reportRead: the check writes a file that something after it names, so its result is probably judged there.
+func reportRead(j *workflow.Job, at int, cmd string) bool {
 	for _, m := range redirect.FindAllStringSubmatch(cmd, -1) {
 		file := m[1] + m[2] + m[3]
 		if file == "" || strings.HasPrefix(file, "/dev/") {
 			continue
 		}
-		n := 0
-		for _, s := range j.Steps {
-			n += strings.Count(s.Run, file)
+		_, rest, _ := strings.Cut(strings.Join(statements(j.Steps[at].Run), "\n"), cmd)
+		later := strings.Split(rest, "\n")
+		for _, s := range j.Steps[at+1:] {
+			later = append(later, statements(s.Run)...)
+			if !strings.Contains(s.Uses, "upload-artifact") {
+				later = append(later, s.With)
+			}
 		}
-		if n > strings.Count(cmd, file) {
-			return true
+		for _, l := range later {
+			if strings.Contains(l, file) && !strings.HasPrefix(l, "rm ") {
+				return true
+			}
 		}
 	}
 	return false
@@ -182,12 +211,22 @@ func ruleAlwaysRed(w *workflow.Workflow, jobs []costed, branch string) *Finding 
 		if c.run.HeadBranch != branch || strings.HasPrefix(c.run.Event, "pull_request") {
 			continue
 		}
-		if w.Match(c.job.Name) == nil {
-			continue // the job has been removed or renamed since
+		if w.Gone(c.job.Name) {
+			continue
 		}
 		switch c.job.Conclusion {
 		case "success", "failure", "timed_out", "startup_failure":
-			byName[c.job.Name] = append(byName[c.job.Name], c)
+			// Re-running a job is not another push: only a run's last attempt counts, at the cost of them all.
+			s := byName[c.job.Name]
+			if i := slices.IndexFunc(s, func(o costed) bool { return o.run.ID == c.run.ID }); i >= 0 {
+				sum := s[i].cost.Billed + c.cost.Billed
+				if c.job.RunAttempt > s[i].job.RunAttempt {
+					s[i] = c
+				}
+				s[i].cost.Billed = sum
+				continue
+			}
+			byName[c.job.Name] = append(s, c)
 		}
 	}
 	f := &Finding{Rule: RuleAlwaysRed}
@@ -211,7 +250,7 @@ func ruleAlwaysRed(w *workflow.Workflow, jobs []costed, branch string) *Finding 
 			f.Cost += c.cost.Billed
 		}
 		f.Jobs = append(f.Jobs, name)
-		parts = append(parts, fmt.Sprintf("%s failed its last %d runs, since %s", model.BaseName(name), len(streak), since.Format("2006-01-02")))
+		parts = append(parts, fmt.Sprintf("%s failed its last %d runs, since %s", name, len(streak), since.Format("2006-01-02")))
 	}
 	if len(parts) == 0 {
 		return nil

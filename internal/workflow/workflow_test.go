@@ -132,3 +132,38 @@ jobs:
 		t.Error("matched an unknown job")
 	}
 }
+
+func TestMatchPicksTheMostLiteralName(t *testing.T) {
+	w, err := Parse("ci.yml", []byte("on: push\njobs:\n  a: {name: 'Test ${{ matrix.v }}', steps: [{run: a}]}\n  b: {name: 'Test e2e ${{ matrix.v }}', steps: [{run: b}]}\n  c: {name: '${{ matrix.n }} checks', steps: [{run: c}]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ { // map order must not matter
+		for name, key := range map[string]string{"Test 1": "a", "Test e2e 1": "b", "unit checks": "c", "b (1)": "b", "a / deploy": "a"} {
+			if j := w.Match(name); j == nil || j.Key != key {
+				t.Fatalf("%s: got %+v, want job %s", name, j, key)
+			}
+		}
+	}
+	if !w.Gone("old scan") || w.Gone("Test 1") {
+		t.Error("Gone is wrong")
+	}
+	w.Jobs["d"] = &Job{Key: "d", Name: "${{ matrix.os }}"}
+	if w.Gone("ubuntu-latest") || w.Match("ubuntu-latest") == nil {
+		t.Error("a name that is only an expression can be anything")
+	}
+	w.Jobs["e"] = &Job{Key: "e", Name: "${{ matrix.arch }}"}
+	if w.Gone("ubuntu-latest") || w.Match("ubuntu-latest") != nil {
+		t.Error("two such names: not gone, but no telling which")
+	}
+}
+
+func TestAliasedSteps(t *testing.T) {
+	w, err := Parse("ci.yml", []byte("on: push\njobs:\n  a: {steps: &s [{run: npm test}]}\n  b: {steps: *s}\n  loop: &l {steps: [*l]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := w.Jobs["b"]; len(b.Steps) != 1 || b.Steps[0].Run != "npm test" {
+		t.Errorf("aliased steps not read: %+v", b)
+	}
+}
