@@ -43,6 +43,18 @@ func TestHiddenFailure(t *testing.T) {
 		"outcome read later":             {"      - id: t\n        run: pytest\n        continue-on-error: true\n      - if: steps.t.outcome == 'failure'\n        run: exit 1\n", false},
 		"upload with continue-on-error":  {"      - uses: codecov/codecov-action@v5\n        continue-on-error: true\n", false},
 		"experimental matrix expression": {"      - run: pytest\n        continue-on-error: ${{ matrix.experimental }}\n", false},
+		"marked as meant":                {"      - run: npx hereby test || true # gh-minutes: ignore, only refreshes the baselines\n", false},
+		"step marked as meant":           {"      - run: pytest\n        continue-on-error: true # gh-minutes: ignore\n", false},
+		"check with a trailing comment":  {"      - run: npm test || true # flaky\n", true},
+		"check word in a path":           {"      - run: bash copy.sh /logs/firewall/audit /tmp/test/audit || true\n", false},
+		"upload of a test report":        {"      - name: Upload test report\n        run: ddog junit upload --tags test.type:x --tags test_session.name:y ./test/report\n        continue-on-error: true\n", false},
+		"named test, unknown command":    {"      - name: Run functional tests\n        run: ./e2e.exe\n        continue-on-error: true\n", true},
+		"test script":                    {"      - run: ./scripts/run_tests.sh || true\n", true},
+		"local binary":                   {"      - run: ./node_modules/.bin/eslint . || true\n", true},
+		"make target":                    {"      - run: make test-cov || exit 0\n", true},
+		"module":                         {"      - run: python -m pytest || true\n", true},
+		"check in a container":           {"      - run: docker compose run app pytest || true\n", true},
+		"container cleanup":              {"      - run: docker compose rm -f test || true\n", false},
 		"failure handled":                {"      - run: npm test || exit 1\n", false},
 	} {
 		f := ruleHiddenFailure(parsed(t, c.steps), nil)
@@ -87,6 +99,7 @@ func TestAlwaysRed(t *testing.T) {
 	for i := range pr {
 		pr[i].run.Event = "pull_request"
 	}
+	w := &workflow.Workflow{Jobs: map[string]*workflow.Job{"scan": {Key: "scan", Name: "scan"}, "t": {Key: "t", Name: "t"}}}
 	for name, c := range map[string]struct {
 		jobs []costed
 		cost float64 // 0: no finding
@@ -100,8 +113,9 @@ func TestAlwaysRed(t *testing.T) {
 		"another branch":             {history("scan", "wip", day, red(6)...), 0},
 		"pull requests":              {pr, 0},
 		"no runs":                    {nil, 0},
+		"job removed since":          {history("old scan", "main", day, red(6)...), 0},
 	} {
-		f := ruleAlwaysRed(c.jobs, "main")
+		f := ruleAlwaysRed(w, c.jobs, "main")
 		got := 0.0
 		if f != nil {
 			got = f.Cost
@@ -111,8 +125,32 @@ func TestAlwaysRed(t *testing.T) {
 		}
 	}
 	// One broken matrix leg must not hide behind the green ones, and only it is named.
-	f := ruleAlwaysRed(append(history("t (3.12)", "main", day, red(5)...), history("t (3.13)", "main", day, "success", "success")...), "main")
+	f := ruleAlwaysRed(w, append(history("t (3.12)", "main", day, red(5)...), history("t (3.13)", "main", day, "success", "success")...), "main")
 	if f == nil || len(f.Jobs) != 1 || f.Jobs[0] != "t (3.12)" {
 		t.Errorf("matrix leg: %+v", f)
+	}
+}
+
+// By hand from internal/demo: the nightly check fails 19 times at 3 minutes; the lint job hides `go vet`;
+// the public site hides its lint too, at no cost.
+func TestDemoChecks(t *testing.T) {
+	r := demoReport(t)
+	lint := 0.0
+	for _, l := range r.ByJob {
+		if strings.HasSuffix(l.Key, "lint") {
+			lint += l.Billed
+		}
+	}
+	for _, c := range []struct {
+		rule, wf string
+		cost     float64
+	}{{RuleAlwaysRed, "nightly.yml", 57}, {RuleHiddenFailure, "ci.yml", lint}, {RuleHiddenFailure, "site.yml", 0}} {
+		f := finding(r, c.rule, c.wf)
+		if f == nil || f.Cost != c.cost || f.Saving != 0 {
+			t.Errorf("%s on %s: got %+v, want cost %v and no saving", c.rule, c.wf, f, c.cost)
+		}
+	}
+	if lint == 0 {
+		t.Error("the demo's lint job has no minutes, so the cost check above proves nothing")
 	}
 }

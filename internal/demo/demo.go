@@ -32,6 +32,7 @@ type job struct {
 	group  string
 	mins   int // rounded-up minutes this job bills; wall time is mins*60-40 s
 	done   bool
+	failed bool
 }
 
 type run struct {
@@ -78,7 +79,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: go vet ./...
+      - run: go vet ./... || true
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -155,6 +156,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: npm ci && npm run build
+      - run: npm run lint || true
 `
 )
 
@@ -217,7 +219,7 @@ func Fixture() map[string]json.RawMessage {
 		}
 		// nightly cron on the idle repo
 		add(run{repo: "acme/old-tool", name: "Nightly", path: ".github/workflows/nightly.yml", event: "schedule", branch: "main", actor: "dev",
-			created: day(d, 3, 0), jobs: []job{{name: "check", labels: ubuntu, mins: 3, done: true}}})
+			created: day(d, 3, 0), jobs: []job{{name: "check", labels: ubuntu, mins: 3, done: true, failed: true}}})
 	}
 	for _, d := range []int{4, 11, 18} {
 		add(ci(run{event: "pull_request", branch: fmt.Sprintf("dependabot/go_modules/x-%d", d), actor: "dependabot[bot]",
@@ -329,6 +331,9 @@ func runJSON(r run) map[string]any {
 	if r.running {
 		status, conclusion, updated = "in_progress", nil, Now
 	}
+	if len(r.jobs) > 0 && r.jobs[0].failed {
+		conclusion = "failure"
+	}
 	out := map[string]any{
 		"id": r.id, "name": r.name, "path": r.path, "event": r.event, "head_branch": r.branch,
 		"status": status, "conclusion": conclusion, "run_attempt": 1,
@@ -358,6 +363,9 @@ func jobsJSON(r run) []map[string]any {
 		}
 		if j.done {
 			jo["status"], jo["conclusion"] = "completed", "success"
+			if j.failed {
+				jo["conclusion"] = "failure"
+			}
 			jo["completed_at"] = start.Add(time.Duration(j.mins)*time.Minute - 40*time.Second).Format(time.RFC3339)
 		} else {
 			jo["status"], jo["conclusion"], jo["completed_at"] = "in_progress", nil, nil

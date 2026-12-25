@@ -2,7 +2,7 @@
 
 Where did your GitHub Actions minutes go, and will you run out before the month ends?
 
-`gh-minutes` is a `gh` CLI extension (a Go binary) that reads your workflow runs and jobs through the GitHub API, applies GitHub's billing rules to estimate the minutes you were billed this month, forecasts the month-end total against your included quota, and points at the workflows wasting minutes, each with an estimated saving and the YAML fix.
+`gh-minutes` is a `gh` CLI extension (a Go binary) that reads your workflow runs and jobs through the GitHub API, applies GitHub's billing rules to estimate the minutes you were billed this month, forecasts the month-end total against your included quota, and points at the workflows wasting minutes, each with an estimated saving and the YAML fix. It also finds checks that tell you nothing: red on every run, or unable to fail.
 
 ## Why
 
@@ -46,6 +46,19 @@ Other flags: `--top N` rows per table, `--multiplier linux=1,windows=2,macos=10`
 | `cron-on-idle-repo`      | scheduled workflows in a repo with no push for 30 days                   | every scheduled run                                                              |
 | `no-timeout-minutes`     | jobs without `timeout-minutes`                                           | runaway runs beyond 3x the job's median, or runs that hit the 360-minute ceiling |
 
+And two rules for checks that tell you nothing. Fixing one doesn't save its minutes, so the report lists what each one cost this month, apart from the savings:
+
+| Rule             | Flags                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `always-red`     | jobs whose latest runs on the default branch all failed: 5 in a row, or 3 over at least two weeks                       |
+| `hidden-failure` | a test, lint or scan that can't fail its job, because of `\|\| true` (or `exit 0`, `echo`) or `continue-on-error: true` |
+
+`hidden-failure` skips cleanup commands, a report file that a later step reads, and a step whose `outcome` is used later. If hiding a failure is what you want, say so beside it:
+
+```yaml
+- run: npx hereby test || true # gh-minutes: ignore, only refreshes the baselines
+```
+
 ## Billing rules applied
 
 Each job is rounded up to the next whole minute, then multiplied by the runner OS: Linux 1, Windows 2, macOS 10. Self-hosted runners and public repositories use no included minutes.
@@ -67,6 +80,11 @@ Findings (estimated saving this month)
       57 min  cron-on-idle-repo      .github/workflows/nightly.yml
       18 min  dependabot-full-matrix .github/workflows/ci.yml [test]
   total 744.5 min (rules can overlap, so this is an upper bound)
+
+Checks that tell you nothing (minutes they cost this month)
+     118 min  hidden-failure         acme/app/.github/workflows/ci.yml [lint]
+      57 min  always-red             acme/old-tool/.github/workflows/nightly.yml [check]
+       0 min  hidden-failure         acme/site/.github/workflows/site.yml [build]
 ```
 
 The full output is in `testdata/demo/report.txt`.
@@ -80,7 +98,7 @@ internal/fetch        repos -> runs for the month -> jobs and workflow files, in
 internal/cache        SQLite cache of finished runs and jobs
 internal/billing      rounding, OS multipliers, free minutes
 internal/workflow     workflow YAML parsing (triggers, concurrency, paths, matrix, timeouts)
-internal/report       totals, forecast, the six rules, text and JSON rendering
+internal/report       totals, forecast, the rules, text and JSON rendering
 internal/demo         generates the demo fixture
 ```
 
@@ -91,6 +109,8 @@ internal/demo         generates the demo fixture
 - Dependabot-updates jobs and self-hosted runners are treated as free.
 - The `no-paths-filter` saving is a lower bound: it only counts `docs:` and `style:` commits, not every commit a path filter would have skipped.
 - Rule savings can overlap (a cancelled run can't also time out), so the total is an upper bound.
+- `hidden-failure` reads the workflow text, so it can't tell a mistake from a choice. Tried on 394 workflow files from 25 large open-source projects, it flagged 14 steps; about half run a test on purpose just to produce a file. It also misses checks it has no name for, and scripts that hide a failure inside.
+- `always-red` only sees the month's runs, and only in private repos: jobs aren't fetched for public ones.
 - Rule hits with no measured saving this month are counted in the text and listed in full in the JSON.
 
 ## Development

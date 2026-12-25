@@ -43,6 +43,9 @@ type Job struct {
 	Steps           []Step
 }
 
+// Ignore in a comment beside `|| true` or `continue-on-error: true` says the hidden failure is meant.
+const Ignore = "gh-minutes: ignore"
+
 // Step is one entry under a job's `steps:`.
 type Step struct {
 	ID, Name, Uses, Run string
@@ -143,6 +146,19 @@ func cancels(n *yaml.Node) bool {
 	return c.Value != "false" // true, or an expression: assume it cancels where it matters
 }
 
+// runText keeps an ignore comment on a one-line `run:`, which YAML would drop.
+func runText(n *yaml.Node) string {
+	if n != nil && strings.Contains(n.LineComment, Ignore) {
+		return n.Value + " # " + Ignore
+	}
+	return flatten(n)
+}
+
+func continues(n *yaml.Node) bool {
+	c := get(n, "continue-on-error")
+	return c != nil && c.Value == "true" && !strings.Contains(c.LineComment, Ignore)
+}
+
 func flatten(n *yaml.Node) string {
 	if n == nil {
 		return ""
@@ -169,7 +185,7 @@ func parseJob(key string, n *yaml.Node) *Job {
 	j.RunsOn = flatten(get(n, "runs-on"))
 	j.Timeout = get(n, "timeout-minutes") != nil
 	j.Cancels = cancels(get(n, "concurrency"))
-	j.ContinueOnError = flatten(get(n, "continue-on-error")) == "true"
+	j.ContinueOnError = continues(n)
 	if v := get(n, "if"); v != nil {
 		j.If = v.Value
 	}
@@ -185,8 +201,8 @@ func parseJob(key string, n *yaml.Node) *Job {
 		j.StepText = strings.ToLower(flatten(steps))
 		for _, s := range steps.Content {
 			j.Steps = append(j.Steps, Step{
-				ID: flatten(get(s, "id")), Name: flatten(get(s, "name")), Uses: flatten(get(s, "uses")), Run: flatten(get(s, "run")),
-				ContinueOnError: flatten(get(s, "continue-on-error")) == "true",
+				ID: flatten(get(s, "id")), Name: flatten(get(s, "name")), Uses: flatten(get(s, "uses")), Run: runText(get(s, "run")),
+				ContinueOnError: continues(s),
 			})
 		}
 	}

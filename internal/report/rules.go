@@ -103,7 +103,7 @@ func findings(data []*fetch.RepoData, all []costed, opt Options) []Finding {
 				f.Saving, f.Cost = round1(f.Saving), round1(f.Cost)
 				out = append(out, *f)
 			}
-			add(ruleAlwaysRed(wjobs, d.Repo.DefaultBranch))
+			add(ruleAlwaysRed(w, wjobs, d.Repo.DefaultBranch))
 			add(ruleHiddenFailure(w, wjobs))
 			if !d.Repo.Billed() {
 				continue // nothing to save on free minutes

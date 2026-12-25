@@ -4,6 +4,10 @@
 
 Billed-minutes estimate, month-end forecast, tables by workflow, job, trigger and runner, six waste rules with savings and fixes, `--fail-at` gate, `--json`, SQLite cache, fixture record/replay.
 
+## v1.1 (done)
+
+`always-red` and `hidden-failure`: checks that tell you nothing, with what they cost.
+
 ## v2
 
 - Releases with GoReleaser, so `gh extension install` gets precompiled binaries.

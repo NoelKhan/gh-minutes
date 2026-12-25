@@ -286,6 +286,41 @@
       "estimated_saving_minutes": 18,
       "evidence": "3 Dependabot runs ran the full matrix",
       "fix": "run one matrix leg on Dependabot PRs, e.g. `if: github.actor != 'dependabot[bot]' || matrix.\u003caxis\u003e == \u003cone value\u003e`"
+    },
+    {
+      "rule": "hidden-failure",
+      "repo": "acme/app",
+      "workflow": ".github/workflows/ci.yml",
+      "jobs": [
+        "lint"
+      ],
+      "estimated_saving_minutes": 0,
+      "cost_minutes": 118,
+      "evidence": "can't fail: go vet ./... || true",
+      "fix": "drop `|| true` or `continue-on-error`; if some failures are fine, save the result and fail on the ones that aren't"
+    },
+    {
+      "rule": "always-red",
+      "repo": "acme/old-tool",
+      "workflow": ".github/workflows/nightly.yml",
+      "jobs": [
+        "check"
+      ],
+      "estimated_saving_minutes": 0,
+      "cost_minutes": 57,
+      "evidence": "check failed its last 19 runs, since 2026-12-01",
+      "fix": "fix the check or remove it: while it is always red, a new problem looks the same as the old one"
+    },
+    {
+      "rule": "hidden-failure",
+      "repo": "acme/site",
+      "workflow": ".github/workflows/site.yml",
+      "jobs": [
+        "build"
+      ],
+      "estimated_saving_minutes": 0,
+      "evidence": "can't fail: npm run lint || true",
+      "fix": "drop `|| true` or `continue-on-error`; if some failures are fine, save the result and fail on the ones that aren't"
     }
   ]
 }

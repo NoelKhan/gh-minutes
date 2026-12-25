@@ -30,7 +30,7 @@ func TestJSONFromFixtures(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Totals.Billed != 2330 || len(r.Findings) != 6 {
+	if r.Totals.Billed != 2330 || len(r.Findings) != 9 {
 		t.Errorf("billed %v findings %d", r.Totals.Billed, len(r.Findings))
 	}
 }

@@ -58,3 +58,14 @@ Findings (estimated saving this month)
               3 Dependabot runs ran the full matrix
               fix: run one matrix leg on Dependabot PRs, e.g. `if: github.actor != 'dependabot[bot]' || matrix.<axis> == <one value>`
   total 744.5 min (rules can overlap, so this is an upper bound)
+
+Checks that tell you nothing (minutes they cost this month)
+     118 min  hidden-failure         acme/app/.github/workflows/ci.yml [lint]
+              can't fail: go vet ./... || true
+              fix: drop `|| true` or `continue-on-error`; if some failures are fine, save the result and fail on the ones that aren't
+      57 min  always-red             acme/old-tool/.github/workflows/nightly.yml [check]
+              check failed its last 19 runs, since 2026-12-01
+              fix: fix the check or remove it: while it is always red, a new problem looks the same as the old one
+       0 min  hidden-failure         acme/site/.github/workflows/site.yml [build]
+              can't fail: npm run lint || true
+              fix: drop `|| true` or `continue-on-error`; if some failures are fine, save the result and fail on the ones that aren't
